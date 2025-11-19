@@ -1,0 +1,57 @@
+version: '3.8'
+
+services:
+  cardvision-ai:
+    build: .
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./models:/app/models
+      - ./logs:/app/logs
+      - ./data:/app/data
+      - ./Datasets:/app/Datasets
+    environment:
+      - MODEL_PATH=models/card_detection.pt
+      - CONFIDENCE_THRESHOLD=0.5
+      - NMS_THRESHOLD=0.4
+      - HOST=0.0.0.0
+      - PORT=8000
+      - LOG_LEVEL=INFO
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 4G
+        reservations:
+          memory: 2G
+
+  # Optional: Add a separate service for GPU support
+  cardvision-ai-gpu:
+    build: .
+    ports:
+      - "8001:8000"
+    volumes:
+      - ./models:/app/models
+      - ./logs:/app/logs
+      - ./data:/app/data
+      - ./Datasets:/app/Datasets
+    environment:
+      - MODEL_PATH=models/card_detection.pt
+      - CONFIDENCE_THRESHOLD=0.5
+      - NMS_THRESHOLD=0.4
+      - HOST=0.0.0.0
+      - PORT=8000
+      - LOG_LEVEL=INFO
+    restart: unless-stopped
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    profiles:
+      - gpu
+
+
+

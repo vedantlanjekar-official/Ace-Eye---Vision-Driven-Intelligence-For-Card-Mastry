@@ -1,0 +1,63 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+
+# Virtual environments
+venv/
+env/
+ENV/
+.venv
+
+# Distribution / packaging
+build/
+dist/
+*.egg-info/
+*.egg
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Logs
+*.log
+
+# Environment variables
+.env
+.env.local
+config.env
+
+# Models and large files (uncomment if you don't want to commit models)
+# Prototype/Prototype 1/models/*.pt
+# Prototype/Prototype 1/models/*.onnx
+# Prototype/Prototype 1/models/*.weights
+
+# Training outputs
+# Prototype/Prototype 1/runs/
+
+# Dataset images (uncomment if dataset is too large)
+# Prototype/Prototype 1/Datasets/Images/
+# Prototype/Prototype 1/data/cards/train/images/
+# Prototype/Prototype 1/data/cards/val/images/
+# Prototype/Prototype 1/data/cards/test/images/
+
+# Cache files
+*.cache
+*.pkl
+*.pickle
+
+# Temporary files
+*.tmp
+*.temp
+*.bak
+
