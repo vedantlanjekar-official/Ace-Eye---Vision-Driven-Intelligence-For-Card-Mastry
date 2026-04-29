@@ -512,9 +512,12 @@ class CardDetectionAPI:
         <div class="controls">
             <div class="control-group">
                 <label for="camera-select">Select Camera:</label>
-                <select id="camera-select" style="padding: 8px; border: 1px solid #ddd; border-radius: 4px;">
-                    <option value="">Loading cameras...</option>
-                </select>
+                <div style="display: flex; gap: 5px;">
+                    <select id="camera-select" style="padding: 8px; border: 1px solid #ddd; border-radius: 4px; flex: 1;">
+                        <option value="">Loading cameras...</option>
+                    </select>
+                    <button id="refresh-cameras-btn" style="padding: 8px 12px; background: #28a745; color: white; border: none; border-radius: 4px; cursor: pointer;" title="Refresh camera list">🔄</button>
+                </div>
             </div>
             <div class="control-group">
                 <label for="confidence">Confidence Threshold:</label>
@@ -567,6 +570,7 @@ class CardDetectionAPI:
         const startBtn = document.getElementById('start-btn');
         const stopBtn = document.getElementById('stop-btn');
         const cameraSelect = document.getElementById('camera-select');
+        const refreshCamerasBtn = document.getElementById('refresh-cameras-btn');
         const confidenceSlider = document.getElementById('confidence');
         const confidenceValue = document.getElementById('confidence-value');
         const fpsElement = document.getElementById('fps');
@@ -577,14 +581,38 @@ class CardDetectionAPI:
         // Load available cameras on page load
         async function loadCameras() {
             try {
-                // Request camera permission first to get labels
-                const tempStream = await navigator.mediaDevices.getUserMedia({ video: true });
-                tempStream.getTracks().forEach(track => track.stop());
+                // Check if mediaDevices is available
+                if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                    throw new Error('Camera API not supported in this browser. Please use Chrome, Firefox, or Edge.');
+                }
                 
+                // Request camera permission first to get labels
+                try {
+                    const tempStream = await navigator.mediaDevices.getUserMedia({ 
+                        video: { 
+                            width: { ideal: 640 }, 
+                            height: { ideal: 480 } 
+                        } 
+                    });
+                    tempStream.getTracks().forEach(track => track.stop());
+                } catch (permError) {
+                    console.warn('Camera permission error (this is OK if no cameras available):', permError);
+                    // Continue anyway - we can still try to enumerate devices
+                }
+                
+                // Enumerate devices
                 const devices = await navigator.mediaDevices.enumerateDevices();
                 availableCameras = devices.filter(device => device.kind === 'videoinput');
                 
                 cameraSelect.innerHTML = '';
+                
+                if (availableCameras.length === 0) {
+                    cameraSelect.innerHTML = '<option value="">No cameras found. Please connect a camera and refresh.</option>';
+                    console.warn('No cameras found');
+                    return;
+                }
+                
+                // Add camera options
                 availableCameras.forEach((camera, index) => {
                     const option = document.createElement('option');
                     option.value = camera.deviceId;
@@ -592,15 +620,39 @@ class CardDetectionAPI:
                     cameraSelect.appendChild(option);
                 });
                 
+                // If only one camera and no label, just use it
+                if (availableCameras.length === 1 && !availableCameras[0].label) {
+                    cameraSelect.value = availableCameras[0].deviceId;
+                }
+                
                 console.log('Available cameras:', availableCameras);
             } catch (error) {
                 console.error('Error loading cameras:', error);
-                cameraSelect.innerHTML = '<option value="">Error loading cameras</option>';
+                let errorMsg = 'Error loading cameras';
+                
+                if (error.name === 'NotAllowedError' || error.name === 'PermissionDeniedError') {
+                    errorMsg = 'Camera permission denied. Please allow camera access and refresh.';
+                } else if (error.name === 'NotFoundError' || error.name === 'DevicesNotFoundError') {
+                    errorMsg = 'No cameras found. Please connect a camera device.';
+                } else if (error.name === 'NotReadableError' || error.name === 'TrackStartError') {
+                    errorMsg = 'Camera is being used by another application. Please close other apps using the camera.';
+                } else if (error.message) {
+                    errorMsg = error.message;
+                }
+                
+                cameraSelect.innerHTML = `<option value="">${errorMsg}</option>`;
+                alert(errorMsg + '\\n\\nTroubleshooting:\\n1. Check if a camera is connected\\n2. Allow camera permissions in browser settings\\n3. Close other apps using the camera\\n4. Refresh the page');
             }
         }
         
         // Load cameras when page loads
         window.addEventListener('load', loadCameras);
+        
+        // Refresh cameras button
+        refreshCamerasBtn.addEventListener('click', () => {
+            cameraSelect.innerHTML = '<option value="">Refreshing cameras...</option>';
+            loadCameras();
+        });
         
         // Update confidence display
         confidenceSlider.addEventListener('input', (e) => {
@@ -619,31 +671,55 @@ class CardDetectionAPI:
                 const selectedDeviceId = cameraSelect.value;
                 
                 if (!selectedDeviceId) {
-                    alert('Please select a camera from the dropdown first!');
+                    alert('Please select a camera from the dropdown first!\\n\\nIf no cameras appear, try:\\n1. Refresh the page\\n2. Allow camera permissions\\n3. Check if camera is connected');
                     return;
                 }
                 
                 console.log('Starting camera with device ID:', selectedDeviceId);
                 
-                // Request the selected camera
-                const constraints = {
+                // Request the selected camera with fallback options
+                let constraints = {
                     video: {
                         deviceId: { exact: selectedDeviceId },
-                        width: 640,
-                        height: 480
+                        width: { ideal: 640 },
+                        height: { ideal: 480 }
                     }
                 };
                 
-                stream = await navigator.mediaDevices.getUserMedia(constraints);
+                try {
+                    stream = await navigator.mediaDevices.getUserMedia(constraints);
+                } catch (exactError) {
+                    // If exact device ID fails, try without exact constraint
+                    console.warn('Exact device ID failed, trying fallback:', exactError);
+                    constraints = {
+                        video: {
+                            deviceId: selectedDeviceId,
+                            width: { ideal: 640 },
+                            height: { ideal: 480 }
+                        }
+                    };
+                    stream = await navigator.mediaDevices.getUserMedia(constraints);
+                }
+                
                 video.srcObject = stream;
                 
-                // Wait for video to be ready
-                await new Promise((resolve) => {
+                // Wait for video to be ready with timeout
+                await new Promise((resolve, reject) => {
+                    const timeout = setTimeout(() => {
+                        reject(new Error('Camera video stream timeout'));
+                    }, 5000);
+                    
                     video.onloadedmetadata = () => {
+                        clearTimeout(timeout);
                         canvas.width = video.videoWidth;
                         canvas.height = video.videoHeight;
                         console.log(`Camera ready: ${video.videoWidth}x${video.videoHeight}`);
                         resolve();
+                    };
+                    
+                    video.onerror = (err) => {
+                        clearTimeout(timeout);
+                        reject(new Error('Video stream error: ' + err.message));
                     };
                 });
                 
@@ -661,7 +737,25 @@ class CardDetectionAPI:
                 
             } catch (error) {
                 console.error('Error accessing camera:', error);
-                alert('Could not access selected camera. Please try a different camera from the dropdown.');
+                let errorMsg = 'Could not access selected camera.';
+                
+                if (error.name === 'NotAllowedError' || error.name === 'PermissionDeniedError') {
+                    errorMsg = 'Camera permission denied. Please allow camera access in your browser settings and try again.';
+                } else if (error.name === 'NotFoundError' || error.name === 'DevicesNotFoundError') {
+                    errorMsg = 'Camera not found. Please select a different camera or check if the camera is connected.';
+                } else if (error.name === 'NotReadableError' || error.name === 'TrackStartError') {
+                    errorMsg = 'Camera is being used by another application. Please close other apps using the camera (Zoom, Teams, Skype, etc.)';
+                } else if (error.message) {
+                    errorMsg = error.message;
+                }
+                
+                alert(errorMsg + '\\n\\nTroubleshooting:\\n1. Try selecting a different camera\\n2. Refresh the page and try again\\n3. Close other applications using the camera\\n4. Check browser camera permissions');
+                
+                // Reset UI
+                startBtn.disabled = false;
+                stopBtn.disabled = true;
+                cameraSelect.disabled = false;
+                isStreaming = false;
             }
         });
         
